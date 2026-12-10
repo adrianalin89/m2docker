@@ -10,14 +10,22 @@ x-logging: &default-logging
     max-file: "${LOG_MAX_FILE:-3}"
     compress: "true"
 
+# Memory / CPU limits per container (docker mem_limit / cpus) from .env, 0 = no limit (the default).
+# On a shared server set them, so one project can't take the memory or the CPU of the others.
+
 services:
   {{project_name}}-nginx:
     container_name: {{project_name}}-nginx
     logging: *default-logging
     restart: unless-stopped
     # Exact version on purpose: a new tag makes `up -d` pull and recreate the container.
-    # >= 1.30.7 for CVE-2026-123007 / CVE-2026-123633 (nginx security advisories 2026-11-18).
-    image: nginx:1.30.7
+    # Alpine variant: same nginx, a few packages instead of a full Debian (trivy 2026-12-10:
+    # 4 known CVEs vs ~470 in nginx:1.30.9). >= 1.30.7 for CVE-2026-123007 / CVE-2026-123633
+    # (nginx security advisories 2026-11-18).
+    # Security rebuilds of the same tag are fetched by bin/update-images.
+    image: nginx:1.30.9-alpine
+    mem_limit: ${NGINX_MEM_LIMIT:-0}
+    cpus: ${NGINX_CPUS:-0}
     volumes:
       - ./:/var/www
       - ./images/nginx/default.conf:/etc/nginx/conf.d/custom.conf
@@ -46,12 +54,16 @@ services:
     logging: *default-logging
     restart: unless-stopped
     user: ${USER_ID}:${GROUP_ID}
+    mem_limit: ${PHP_MEM_LIMIT:-0}
+    cpus: ${PHP_CPUS:-0}
     build:
       dockerfile: Dockerfile
       context: images/php/${PHP_VERSION}
       args:
         - USER_ID=${USER_ID}
         - GROUP_ID=${GROUP_ID}
+        # 1 = with the imagick extension (ImageMagick), 0 = without (Magento uses GD)
+        - PHP_IMAGICK=${PHP_IMAGICK:-1}
     environment:
       - ECOMSCAN_EMAIL=${ECOMSCAN_EMAIL:-alin.munteanu@roweb.com}
       - ECOMSCAN_LICENSE_KEY=${ECOMSCAN_LICENSE_KEY:-trial}
@@ -78,8 +90,20 @@ services:
   {{project_name}}-redis:
     container_name: {{project_name}}-redis
     logging: *default-logging
-    image: valkey/valkey:8.1-alpine
+    # Valkey 9: listed by Adobe for Magento 2.4.9 / Mage-OS 4 and works as Redis 7.2 for older
+    # releases. Reads the data of 8.x; going back to 8.x needs an empty volume (it is only cache).
+    image: valkey/valkey:9.0.9-alpine
     restart: unless-stopped
+    mem_limit: ${REDIS_MEM_LIMIT:-0}
+    cpus: ${REDIS_CPUS:-0}
+    # A memory ceiling below the container limit; volatile-lru is what Cm_Cache_Backend_Redis wants
+    # (cache tag metadata has no TTL and must not be evicted).
+    command:
+      - valkey-server
+      - --maxmemory
+      - ${REDIS_MAXMEMORY:-2gb}
+      - --maxmemory-policy
+      - volatile-lru
     ports:
       - "127.0.0.1::6379"
     networks:
@@ -95,10 +119,14 @@ services:
   {{project_name}}-db:
     container_name: {{project_name}}-db
     logging: *default-logging
-    image: mariadb:11.8
+    image: mariadb:11.8.10
     restart: unless-stopped
+    mem_limit: ${DB_MEM_LIMIT:-0}
+    cpus: ${DB_CPUS:-0}
     # innodb_snapshot_isolation is ON by default since MariaDB 11.6.2: concurrent cart updates on the same quote
     # then fail with "1020 Record has changed since last read in table 'quote_address'". Magento needs it OFF.
+    # local_infile OFF: no LOAD DATA LOCAL (a server could read the client's files), Magento doesn't use it.
+    # Slow query log (queries over 2 s) in the data directory: <hostname>-slow.log.
     command:
       --max_allowed_packet=64M
       --optimizer_use_condition_selectivity=1
@@ -108,6 +136,9 @@ services:
       --innodb_log_file_size=1G
       --innodb_write_io_threads=16
       --innodb_snapshot_isolation=OFF
+      --local_infile=OFF
+      --slow_query_log=ON
+      --long_query_time=2
     environment:
       # No MYSQL_HOST here: the entrypoint's mariadb-upgrade reads it and misses the socket-only
       # temporary server. Upgrades the data directory when the image version changes (ex. 11.4 -> 11.8).

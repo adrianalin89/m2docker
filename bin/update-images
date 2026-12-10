@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Fetch the security updates of this project's Docker images and recreate the containers.
+#
+# Usage:
+#   bin/update-images            pull nginx / valkey / mariadb, rebuild the php image from a fresh
+#                                base image without the build cache, recreate what changed
+#   bin/update-images --no-up    only pull and build, don't recreate the containers
+#
+# The images are tagged with exact versions, but the same tag is rebuilt upstream when its Debian /
+# Alpine / Ubuntu packages get security fixes, and the php image only gets them on a fresh build.
+# Without this the containers keep the packages of the day they were first created. Run it after
+# bin/update and regularly (ex. monthly) on servers. Data volumes (database, valkey) are kept.
+
+set -o errexit
+
+UP=1
+for arg in "$@"; do
+  case "$arg" in
+    --no-up) UP=0 ;;
+    -h|--help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  esac
+done
+
+cd "$(dirname "$0")/.." || exit 1
+
+echo "Pulling the service images..."
+bin/docker-compose pull --ignore-buildable
+
+echo "Rebuilding the php image (fresh base image, no build cache)..."
+bin/docker-compose build --pull --no-cache
+
+if [ "$UP" -eq 1 ]; then
+  bin/docker-compose up -d --remove-orphans
+  echo "Done. Old images can be removed with: docker image prune"
+fi

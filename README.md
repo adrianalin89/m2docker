@@ -167,6 +167,7 @@ At this point you should have a working Magento 2 project running on your server
 - `bin/test/unit-coverage`: Generate unit tests coverage reports, saved to the folder `dev/tests/unit/report`. Ex. `bin/test/unit-coverage my-dir`
 - `bin/test/unit-xdebug`: Run unit tests with Xdebug. Ex. `bin/test/unit-xdebug my-dir`
 - `bin/update`: Update the boilerplate files of this project from `adrianalin89/m2docker` master, with `--dry-run` / `--diff` and confirmation. See "Updating the boilerplate".
+- `bin/update-images`: Fetch the security updates of the Docker images: pull nginx / valkey / mariadb, rebuild the php image from a fresh base image without the build cache, recreate the changed containers (`--no-up` only pulls and builds). See "Security updates of the images".
 - `bin/xdebug`: Disable or enable Xdebug. Accepts argument `disable`, `enable`, or `status`. Ex. `bin/xdebug enable`
 - `bin/migrate-to-releases`: Migrate folder structure for 0DownTime Deploy.
 - `bin/deploy-releases`: Zero downtime deployment of `DEPLOY_BRANCH` into a new `releases/` folder, switched atomically when ready (keeps `DEPLOY_KEEP_RELEASES`). If the new release changes a file that the nginx container mounts from the project (ex. a project nginx config in `src/` through `compose.override.yaml`), nginx is restarted after the switch, the only moment with a few seconds of downtime; otherwise it keeps serving without a restart.
@@ -210,7 +211,20 @@ bin/update             # apply, after confirmation (twice: changed files, then r
 - Never touched: `.env`, `src/`, `releases/`, `shared/`, `current`, `compose.override.yaml` and your own files in the project root.
 - Files removed from the boilerplate are deleted only from `bin/`, `lib/`, `images/` (and old root files like `other.yaml`), after confirmation.
 - Project specific Docker changes (extra service, other image, environment) go in `compose.override.yaml`: `bin/docker-compose` loads it last, so it survives every update.
-- After an update that changed `images/`, rebuild: `bin/docker-compose build` then `bin/restart`. Compare with the new `.env.sample` for new variables.
+- After an update that changed `images/` or `compose.yaml`, run `bin/update-images`. Compare with the new `.env.sample` for new variables.
+
+### Security updates of the images
+The images use exact versions (`nginx:1.30.9-alpine`, `valkey/valkey:9.0.9-alpine`, `mariadb:11.8.10`), but the same tag is rebuilt upstream when its Debian / Alpine / Ubuntu packages get security fixes, and the php image gets them only on a fresh build (`apt-get upgrade` runs in the Dockerfile). A container keeps the packages of the day it was created, so run `bin/update-images` after `bin/update` and regularly (ex. monthly) on servers; Sentinel's "Rebuild image" fix plan steps are closed this way.
+
+What keeps the images small (fewer packages, fewer CVEs):
+- php 8.4 / 8.5 and FrankenPHP are on Debian 13 (trixie); Debian 12 left regular security support in June 2026. PHP 8.3 / 7.4 stay as they are, for old projects only.
+- Packages are installed without the recommended ones (no exim4, no openssh-client: composer and git run over https, deploys run git on the host); the MTA is `msmtp-mta`.
+- PHP extensions are installed by `install-php-extensions`, which keeps only the runtime libraries (no `-dev` packages in the image). swoole is not installed.
+- The C compiler and kernel / libc headers of the official php image (`$PHPIZE_DEPS`) are removed after the extensions are built, so `pecl install` / `docker-php-ext-install` don't work inside the container: add extensions in the Dockerfile.
+- `PHP_IMAGICK=0` in `.env` builds the image without the imagick extension and ImageMagick's image libraries (openexr, librsvg, libheif, ...). Magento uses GD; keep `1` when the project code uses `\Imagick`.
+- nginx is the Alpine variant.
+
+Hardening in the configuration: `display_errors` / `expose_php` off and OPcache / realpath cache sized for Magento (`images/php/<version>/conf/php.ini`), `pm.max_requests = 500` (`conf/php-fpm.conf`), `server_tokens off` and `client_max_body_size 100M` in nginx, `local_infile=OFF` and the slow query log (over 2 s) in MariaDB, Valkey with `maxmemory` (`REDIS_MAXMEMORY`) and `volatile-lru`. Memory / CPU limits per container come from `.env` (`PHP_MEM_LIMIT`, `PHP_CPUS`, `DB_MEM_LIMIT`, ...; `0` = no limit): set them on shared servers.
 
 ### Deployment / Bitbucket pipelines
 Every server has its own `.env`, so the same project can deploy `stage` on staging and `master` on production:
@@ -317,6 +331,8 @@ Use the following lines to enable Redis on existing installs:
 `bin/magento setup:config:set --session-save=redis --session-save-redis-host={{project_name}}-redis --session-save-redis-log-level=4 --session-save-redis-db=2`
 
 You may also monitor Redis by running: `bin/redis redis-cli monitor`
+
+Valkey runs with `maxmemory` = `REDIS_MAXMEMORY` (default `2gb`) and `maxmemory-policy volatile-lru` (Cm_Cache_Backend_Redis' recommendation): when it is full, keys with a TTL (cache entries, sessions) are evicted, the cache tag metadata is kept.
 
 For more information about Redis usage with Magento, <a href="https://devdocs.magento.com/guides/v2.4/config-guide/redis/redis-session.html" target="_blank">see the DevDocs</a>.
 

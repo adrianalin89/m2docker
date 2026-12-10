@@ -69,6 +69,7 @@ help:
 	@echo "$(call format,test,'Run unit tests for a specific path.')"
 	@echo "$(call format,tailwind,'Run the tailwind binary.')"
 	@echo "$(call format,update,'Update your project to the latest version of docker-magento.')"
+	@echo "$(call format,update-images,'Pull and rebuild the Docker images with their security updates$(comma) recreate the containers.')"
 	@echo "$(call format,xdebug,'Disable or enable Xdebug. Accepts argument [disable]$(comma) [enable]$(comma) or [status].')"
 
 
@@ -222,6 +223,9 @@ stop:
 
 update:
 	@./bin/update
+
+update-images:
+	@./bin/update-images
 
 xdebug:
 	@./bin/xdebug $(call args)

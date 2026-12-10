@@ -148,8 +148,8 @@ if [ ${#REMOVED[@]} -gt 0 ]; then
 fi
 
 echo ""
-if printf '%s\n' "${NEW[@]}" "${CHANGED[@]}" | grep -q '^images/'; then
-  echo -e "${YELLOW}Docker images changed: run bin/docker-compose build, then bin/restart.${NC}"
+if printf '%s\n' "${NEW[@]}" "${CHANGED[@]}" | grep -qE '^(images/|compose)'; then
+  echo -e "${YELLOW}Docker images or compose changed: run bin/update-images (pull, rebuild, recreate).${NC}"
 else
   echo -e "${YELLOW}Run bin/restart to apply the updates.${NC}"
 fi
