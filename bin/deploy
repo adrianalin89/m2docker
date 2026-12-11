@@ -7,7 +7,8 @@
 #
 # Steps: maintenance on -> pause cron -> git pull DEPLOY_BRANCH -> composer install -> clean
 # generated + pub/static -> flush the Redis cache directly -> show deploy mode -> di:compile ->
-# hyva:config:generate + Tailwind build -> setup:upgrade -> static content deploy -> maintenance off -> cache flush -> resume cron.
+# hyva:config:generate + Tailwind build -> setup:upgrade -> static content deploy -> reload PHP ->
+# maintenance off -> cache flush -> resume cron.
 #
 # If a step fails the deploy stops and maintenance mode is left ON, so a half
 # deployed shop is never served. Fix the issue and run bin/deploy again, or
@@ -104,6 +105,9 @@ step "Compile dependency injection" magento setup:di:compile || on_error
 step "Build Tailwind (Hyvä) themes" tailwind || on_error
 step "Database upgrade" magento setup:upgrade --keep-generated || on_error
 step "Deploy static content (${LOCALES})" magento setup:static-content:deploy -f $LOCALES || on_error
+# php-fpm can keep serving OPcache'd vendor/ classes from before composer install (seen after a
+# Mage-OS 4.0 -> 4.1 update: "Unknown named parameter $storesData" until php-fpm was restarted).
+step "Reload PHP (OPcache)" reload_php || on_error
 step "Disable maintenance mode" maintenance_off || on_error
 step "Flush cache" magento cache:flush || on_error
 step "Resume cron" cron_start || on_error
