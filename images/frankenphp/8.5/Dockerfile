@@ -8,7 +8,7 @@ ARG USER_ID
 ARG GROUP_ID
 # Tool versions, pinned in the repository
 ARG NODE_VERSION=24
-ARG COMPOSER_VERSION=2.10.3
+ARG COMPOSER_VERSION=2.11.4
 # 1 = PHP imagick extension (ImageMagick), 0 = without it (see images/php/8.5/Dockerfile)
 ARG PHP_IMAGICK=1
 

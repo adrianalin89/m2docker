@@ -6,7 +6,7 @@ ARG USER_ID
 ARG GROUP_ID
 # Tool versions, pinned in the repository
 ARG NODE_VERSION=24
-ARG COMPOSER_VERSION=2.10.3
+ARG COMPOSER_VERSION=2.11.4
 
 RUN userdel -f www-data
 RUN if getent group www-data ; then groupdel www-data; fi
